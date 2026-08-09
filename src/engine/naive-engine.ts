@@ -1,8 +1,7 @@
 import type {
   Cell,
-  EngineDescriptor,
-  GenerationResult,
   LifeEngine,
+  LifeRegion,
   LifeSnapshot,
 } from "./engine";
 
@@ -14,19 +13,10 @@ function assertDimension(value: number, name: string): number {
 }
 
 export class NaiveLifeEngine implements LifeEngine {
-  readonly descriptor: EngineDescriptor = {
-    id: "naive-typescript",
-    label: "Naive",
-    implementation: "TypeScript · O(width × height)",
-    boundary: "Finite grid · outside cells are dead",
-  };
-
   private current: Uint8Array;
   private next: Uint8Array;
-  private liveCount = 0;
   private gridWidth: number;
   private gridHeight: number;
-  private generationCount = 0;
 
   constructor(width: number, height: number) {
     this.gridWidth = assertDimension(width, "width");
@@ -43,19 +33,7 @@ export class NaiveLifeEngine implements LifeEngine {
     return this.gridHeight;
   }
 
-  get generation(): number {
-    return this.generationCount;
-  }
-
-  get population(): number {
-    return this.liveCount;
-  }
-
-  step(): GenerationResult {
-    let births = 0;
-    let deaths = 0;
-    let nextPopulation = 0;
-
+  step(): void {
     for (let y = 0; y < this.height; y += 1) {
       for (let x = 0; x < this.width; x += 1) {
         const index = this.indexOf(x, y);
@@ -65,35 +43,15 @@ export class NaiveLifeEngine implements LifeEngine {
           neighbors === 3 || (wasAlive && neighbors === 2);
 
         this.next[index] = isAlive ? 1 : 0;
-        if (isAlive) {
-          nextPopulation += 1;
-        }
-        if (!wasAlive && isAlive) {
-          births += 1;
-        } else if (wasAlive && !isAlive) {
-          deaths += 1;
-        }
       }
     }
 
     [this.current, this.next] = [this.next, this.current];
-    this.next.fill(0);
-    this.liveCount = nextPopulation;
-    this.generationCount += 1;
-
-    return {
-      generation: this.generation,
-      population: this.liveCount,
-      births,
-      deaths,
-    };
   }
 
   clear(): void {
     this.current.fill(0);
     this.next.fill(0);
-    this.liveCount = 0;
-    this.generationCount = 0;
   }
 
   resize(width: number, height: number): void {
@@ -106,8 +64,6 @@ export class NaiveLifeEngine implements LifeEngine {
     const resized = new Uint8Array(nextWidth * nextHeight);
     const xOffset = Math.floor((nextWidth - this.width) / 2);
     const yOffset = Math.floor((nextHeight - this.height) / 2);
-    let population = 0;
-
     for (let y = 0; y < this.height; y += 1) {
       for (let x = 0; x < this.width; x += 1) {
         if (this.current[this.indexOf(x, y)] !== 1) {
@@ -117,7 +73,6 @@ export class NaiveLifeEngine implements LifeEngine {
         const nextY = y + yOffset;
         if (this.isInside(nextX, nextY, nextWidth, nextHeight)) {
           resized[nextY * nextWidth + nextX] = 1;
-          population += 1;
         }
       }
     }
@@ -126,36 +81,6 @@ export class NaiveLifeEngine implements LifeEngine {
     this.gridHeight = nextHeight;
     this.current = resized;
     this.next = new Uint8Array(resized.length);
-    this.liveCount = population;
-  }
-
-  translate(deltaX: number, deltaY: number): void {
-    if (!Number.isSafeInteger(deltaX) || !Number.isSafeInteger(deltaY)) {
-      throw new RangeError("translation must use integer cell offsets");
-    }
-    if (deltaX === 0 && deltaY === 0) {
-      return;
-    }
-
-    const translated = new Uint8Array(this.current.length);
-    let population = 0;
-    for (let y = 0; y < this.height; y += 1) {
-      for (let x = 0; x < this.width; x += 1) {
-        if (this.current[this.indexOf(x, y)] !== 1) {
-          continue;
-        }
-        const nextX = x + deltaX;
-        const nextY = y + deltaY;
-        if (this.isInside(nextX, nextY)) {
-          translated[nextY * this.width + nextX] = 1;
-          population += 1;
-        }
-      }
-    }
-
-    this.current = translated;
-    this.next = new Uint8Array(translated.length);
-    this.liveCount = population;
   }
 
   replace(cells: Iterable<Cell>): void {
@@ -174,23 +99,53 @@ export class NaiveLifeEngine implements LifeEngine {
       return;
     }
 
-    const index = this.indexOf(x, y);
-    const previous = this.current[index] === 1;
-    if (previous === alive) {
-      return;
-    }
-
-    this.current[index] = alive ? 1 : 0;
-    this.liveCount += alive ? 1 : -1;
+    this.current[this.indexOf(x, y)] = alive ? 1 : 0;
   }
 
-  snapshot(): LifeSnapshot {
+  snapshot(region?: LifeRegion): LifeSnapshot {
+    if (!region) {
+      return {
+        x: 0,
+        y: 0,
+        width: this.width,
+        height: this.height,
+        cells: this.current.slice(),
+      };
+    }
+    const { x, y, width, height } = region;
+    if (
+      !Number.isSafeInteger(x) ||
+      !Number.isSafeInteger(y) ||
+      !Number.isSafeInteger(width) ||
+      width <= 0 ||
+      !Number.isSafeInteger(height) ||
+      height <= 0
+    ) {
+      throw new RangeError(
+        "snapshot region must use integer coordinates and positive dimensions",
+      );
+    }
+
+    const cells = new Uint8Array(width * height);
+    for (let regionY = 0; regionY < height; regionY += 1) {
+      const worldY = y + regionY;
+      if (worldY < 0 || worldY >= this.height) {
+        continue;
+      }
+      for (let regionX = 0; regionX < width; regionX += 1) {
+        const worldX = x + regionX;
+        if (this.getCell(worldX, worldY)) {
+          cells[regionY * width + regionX] = 1;
+        }
+      }
+    }
+
     return {
-      width: this.width,
-      height: this.height,
-      generation: this.generation,
-      population: this.liveCount,
-      cells: this.current.slice(),
+      x,
+      y,
+      width,
+      height,
+      cells,
     };
   }
 

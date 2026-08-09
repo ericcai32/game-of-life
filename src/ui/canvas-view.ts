@@ -9,19 +9,22 @@ export interface FittedGrid extends GridSize {
   readonly cellSize: number;
 }
 
+export interface LifeViewport extends GridSize {
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface ViewPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
 export interface LifeViewPalette {
   readonly background: string;
   readonly grid: string;
   readonly alive: string;
   readonly hover: string;
 }
-
-const DEFAULT_PALETTE: LifeViewPalette = {
-  background: "oklch(96% 0.002 17.2)",
-  grid: "oklch(14.7% 0.004 49.3 / 4.5%)",
-  alive: "oklch(14.7% 0.004 49.3)",
-  hover: "oklch(64.6% 0.222 41.116)",
-};
 
 export function fitGridToRows(
   width: number,
@@ -43,7 +46,39 @@ export function fitGridToRows(
   };
 }
 
-export class CanvasLifeView {
+export function positionViewport(
+  size: GridSize,
+  focus: ViewPoint,
+  horizontalFocus = 0.5,
+): LifeViewport {
+  if (
+    !Number.isSafeInteger(size.width) ||
+    size.width <= 0 ||
+    !Number.isSafeInteger(size.height) ||
+    size.height <= 0
+  ) {
+    throw new RangeError("Viewport dimensions must be positive integers.");
+  }
+  if (!Number.isFinite(focus.x) || !Number.isFinite(focus.y)) {
+    throw new RangeError("Camera focus must contain finite coordinates.");
+  }
+  if (
+    !Number.isFinite(horizontalFocus) ||
+    horizontalFocus < 0 ||
+    horizontalFocus > 1
+  ) {
+    throw new RangeError("horizontalFocus must be between 0 and 1.");
+  }
+
+  return {
+    x: Math.floor(focus.x - size.width * horizontalFocus),
+    y: Math.floor(focus.y - size.height / 2),
+    width: size.width,
+    height: size.height,
+  };
+}
+
+export class CanvasLifeRenderer {
   private readonly context: CanvasRenderingContext2D;
   private readonly palette: LifeViewPalette;
   private cssWidth = 1;
@@ -51,11 +86,16 @@ export class CanvasLifeView {
   private columns = 1;
   private rows = 1;
   private resolvedCellSize = 1;
+  private focusX = 0;
+  private focusY = 0;
+  private horizontalFocus = 0.5;
+  private viewportX = 0;
+  private viewportY = 0;
   private hoveredCell: Cell | null = null;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
-    palette?: LifeViewPalette,
+    palette: LifeViewPalette,
     private readonly fittedRows = 72,
   ) {
     const context = canvas.getContext("2d", { alpha: true });
@@ -63,11 +103,28 @@ export class CanvasLifeView {
       throw new Error("Canvas 2D rendering is unavailable");
     }
     this.context = context;
-    this.palette = palette ?? DEFAULT_PALETTE;
+    this.palette = palette;
   }
 
   get cellSize(): number {
     return this.resolvedCellSize;
+  }
+
+  get viewport(): LifeViewport {
+    return {
+      x: this.viewportX,
+      y: this.viewportY,
+      width: this.columns,
+      height: this.rows,
+    };
+  }
+
+  setCamera(focus: ViewPoint, horizontalFocus = 0.5): void {
+    positionViewport({ width: 1, height: 1 }, focus, horizontalFocus);
+    this.focusX = focus.x;
+    this.focusY = focus.y;
+    this.horizontalFocus = horizontalFocus;
+    this.updateViewportOrigin();
   }
 
   resize(): GridSize {
@@ -87,6 +144,7 @@ export class CanvasLifeView {
     this.columns = grid.width;
     this.rows = grid.height;
     this.resolvedCellSize = grid.cellSize;
+    this.updateViewportOrigin();
 
     return {
       width: this.columns,
@@ -98,17 +156,28 @@ export class CanvasLifeView {
     this.context.clearRect(0, 0, this.cssWidth, this.cssHeight);
     this.context.fillStyle = this.palette.background;
     this.context.fillRect(0, 0, this.cssWidth, this.cssHeight);
-    this.drawGrid(snapshot.width, snapshot.height);
+    this.drawGrid(this.columns, this.rows);
 
     this.context.fillStyle = this.palette.alive;
     const inset = Math.max(1, Math.round(this.cellSize * 0.12));
     const size = this.cellSize - inset * 2;
-    for (let y = 0; y < snapshot.height; y += 1) {
-      for (let x = 0; x < snapshot.width; x += 1) {
-        if (snapshot.cells[y * snapshot.width + x] === 1) {
+    for (let screenY = 0; screenY < this.rows; screenY += 1) {
+      const worldY = this.viewportY + screenY;
+      const snapshotY = worldY - snapshot.y;
+      if (snapshotY < 0 || snapshotY >= snapshot.height) {
+        continue;
+      }
+      for (let screenX = 0; screenX < this.columns; screenX += 1) {
+        const worldX = this.viewportX + screenX;
+        const snapshotX = worldX - snapshot.x;
+        if (
+          snapshotX >= 0 &&
+          snapshotX < snapshot.width &&
+          snapshot.cells[snapshotY * snapshot.width + snapshotX] === 1
+        ) {
           this.context.fillRect(
-            x * this.cellSize + inset,
-            y * this.cellSize + inset,
+            screenX * this.cellSize + inset,
+            screenY * this.cellSize + inset,
             size,
             size,
           );
@@ -116,11 +185,13 @@ export class CanvasLifeView {
       }
     }
 
-    if (this.hoveredCell) {
+    if (this.hoveredCell && this.isVisible(this.hoveredCell)) {
+      const screenX = this.hoveredCell.x - this.viewportX;
+      const screenY = this.hoveredCell.y - this.viewportY;
       this.context.fillStyle = this.palette.hover;
       this.context.fillRect(
-        this.hoveredCell.x * this.cellSize + inset,
-        this.hoveredCell.y * this.cellSize + inset,
+        screenX * this.cellSize + inset,
+        screenY * this.cellSize + inset,
         size,
         size,
       );
@@ -139,11 +210,30 @@ export class CanvasLifeView {
     ) {
       return null;
     }
-    return { x, y };
+    return { x: x + this.viewportX, y: y + this.viewportY };
   }
 
   setHoveredCell(cell: Cell | null): void {
     this.hoveredCell = cell;
+  }
+
+  private updateViewportOrigin(): void {
+    const viewport = positionViewport(
+      { width: this.columns, height: this.rows },
+      { x: this.focusX, y: this.focusY },
+      this.horizontalFocus,
+    );
+    this.viewportX = viewport.x;
+    this.viewportY = viewport.y;
+  }
+
+  private isVisible(cell: Cell): boolean {
+    return (
+      cell.x >= this.viewportX &&
+      cell.x < this.viewportX + this.columns &&
+      cell.y >= this.viewportY &&
+      cell.y < this.viewportY + this.rows
+    );
   }
 
   private drawGrid(columns: number, rows: number): void {
