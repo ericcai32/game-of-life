@@ -106,26 +106,3 @@ export function parseRle(source: string): RlePattern {
   }
   return { cells, width, height };
 }
-
-export function centerCells(
-  cells: readonly Cell[],
-  patternWidth: number,
-  patternHeight: number,
-  targetWidth: number,
-  targetHeight: number,
-  horizontalCenter = 0.5,
-): Cell[] {
-  if (horizontalCenter < 0 || horizontalCenter > 1) {
-    throw new RangeError("horizontalCenter must be between 0 and 1.");
-  }
-  const xOffset = Math.floor(
-    targetWidth * horizontalCenter - patternWidth / 2,
-  );
-  const yOffset = Math.floor((targetHeight - patternHeight) / 2);
-  return cells
-    .map(({ x, y }) => ({ x: x + xOffset, y: y + yOffset }))
-    .filter(
-      ({ x, y }) =>
-        x >= 0 && x < targetWidth && y >= 0 && y < targetHeight,
-    );
-}

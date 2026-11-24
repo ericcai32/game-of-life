@@ -1,11 +1,9 @@
 import { LifeSimulator } from "../app/simulator";
 import { NaiveLifeEngine } from "../engine/naive-engine";
-import { FEATURED_PRESETS, type LifePreset } from "../patterns/presets";
+import { GOSPER_GLIDER_GUN } from "../patterns/gosper-glider-gun";
 import { CanvasLifeRenderer } from "./canvas-view";
 
 const DEFAULT_CENTER = 1 / 3;
-const LAST_PRESET_KEY = "portfolio-life:last-preset";
-
 const TEMPLATE = `
   <style>
     :host {
@@ -59,7 +57,7 @@ const TEMPLATE = `
     :host([controls]) .controls { display: block; }
 
     .controls,
-    .popover {
+    .speed-panel {
       border: 1px solid var(--life-border-color);
       background: var(--life-surface-color);
       backdrop-filter: blur(4px);
@@ -102,7 +100,8 @@ const TEMPLATE = `
       height: 100%;
     }
 
-    .popover {
+    .speed-panel {
+      display: none;
       position: absolute;
       z-index: 1;
       top: 50%;
@@ -114,8 +113,6 @@ const TEMPLATE = `
       line-height: 1.45;
       transform: translateY(-50%);
     }
-
-    .speed-panel { display: none; }
 
     .control:hover > .speed-panel {
       display: block;
@@ -137,20 +134,6 @@ const TEMPLATE = `
       font-variant-numeric: tabular-nums;
     }
 
-    .info {
-      display: flex;
-      flex-direction: column;
-      gap: 0.5rem;
-      max-width: 24rem;
-      text-align: left;
-      visibility: hidden;
-    }
-
-    .info-heading { white-space: nowrap; }
-    .info-description,
-    .info-cta { opacity: 0.68; }
-    .control:is(:hover, :focus-within) > .info { visibility: visible; }
-
   </style>
   <canvas id="canvas" aria-hidden="true"></canvas>
   <div class="controls" role="toolbar" aria-label="Simulation controls">
@@ -161,10 +144,10 @@ const TEMPLATE = `
       <button class="speed-toggle" type="button" aria-label="Adjust simulation speed" title="Adjust speed">
         <span class="material-symbols-outlined" aria-hidden="true">speed</span>
       </button>
-      <div class="popover speed-panel">
+      <div class="speed-panel">
         <label>
-          <input id="speed" class="speed-input" type="range" min="1" max="30" value="8" aria-label="Generations per second">
-          <output id="speed-value" class="speed-value" for="speed">8/s</output>
+          <input id="speed" class="speed-input" type="range" min="1" max="30" value="12" aria-label="Generations per second">
+          <output id="speed-value" class="speed-value" for="speed">12/s</output>
         </label>
       </div>
     </div>
@@ -174,15 +157,8 @@ const TEMPLATE = `
     <button id="expand" type="button" aria-expanded="false" aria-label="Expand" title="Expand">
       <span id="expand-icon" class="material-symbols-outlined" aria-hidden="true">fullscreen</span>
     </button>
-    <a class="control" href="/game-of-life" aria-label="Learn more">
+    <a title="Learn more" href="/game-of-life" aria-label="Learn more">
       <span class="material-symbols-outlined" aria-hidden="true">info</span>
-      <span class="popover info" role="tooltip">
-        <span class="info-heading">
-          <strong id="learn-more-name">Pattern</strong><span id="learn-more-attribution">, Creator, Year</span>
-        </span>
-        <span id="learn-more-description" class="info-description">Conway's Game of Life</span>
-        <em class="info-cta">Click to learn more. Reload to discover a new pattern.</em>
-      </span>
     </a>
   </div>
 `;
@@ -197,9 +173,6 @@ function componentElements(shadow: ShadowRoot) {
     clearButton: shadow.getElementById("clear") as HTMLButtonElement,
     expandButton: shadow.getElementById("expand") as HTMLButtonElement,
     expandIcon: shadow.getElementById("expand-icon")!,
-    learnMoreName: shadow.getElementById("learn-more-name")!,
-    learnMoreAttribution: shadow.getElementById("learn-more-attribution")!,
-    learnMoreDescription: shadow.getElementById("learn-more-description")!,
   };
 }
 
@@ -258,9 +231,9 @@ export class GameOfLifeElement extends HTMLElement {
 
     this.resizeObserver.observe(elements.canvas);
 
-    const preset = this.selectStartupPreset();
-    this.loadPreset(
-      preset,
+    this.simulator.loadPattern(GOSPER_GLIDER_GUN, this.cameraFocus);
+    this.simulator.setStepsPerSecond(Number(elements.speedInput.value));
+    this.setRunning(
       this.hasAttribute("autoplay") && !window.matchMedia(
         "(prefers-reduced-motion: reduce)",
       ).matches,
@@ -302,12 +275,6 @@ export class GameOfLifeElement extends HTMLElement {
     elements.clearButton.onclick = () => {
       this.simulator!.clear();
       this.updatePlayback();
-      this.updatePatternDetails(
-        "Blank canvas",
-        "User-created",
-        "Present",
-        "An empty field ready for a new pattern.",
-      );
     };
     elements.expandButton.onclick = () => this.setExpanded(!this.expanded);
     elements.speedInput.oninput = () => {
@@ -363,50 +330,6 @@ export class GameOfLifeElement extends HTMLElement {
     );
   }
 
-  private loadPreset(preset: LifePreset, autoplay: boolean): void {
-    const simulator = this.simulator!;
-
-    simulator.loadPattern(preset.rle, this.cameraFocus);
-    simulator.setStepsPerSecond(preset.stepsPerSecond);
-    this.elements.speedValue.textContent = `${simulator.stepsPerSecond}/s`;
-    this.elements.speedInput.value = String(simulator.stepsPerSecond);
-    this.updatePatternDetails(
-      preset.name,
-      preset.credit,
-      preset.year,
-      preset.description,
-    );
-    this.setRunning(autoplay);
-  }
-
-  private selectStartupPreset(): LifePreset {
-    let previousId: string | null = null;
-    try {
-      previousId = sessionStorage.getItem(LAST_PRESET_KEY);
-    } catch {
-      // Storage can be unavailable in privacy-restricted browsing contexts.
-    }
-
-    const alternatives = FEATURED_PRESETS.filter(({ id }) => id !== previousId);
-    const candidates = alternatives.length > 0 ? alternatives : FEATURED_PRESETS;
-    if (candidates.length === 0) {
-      throw new Error("At least one Life preset is required.");
-    }
-    const values = new Uint32Array(1);
-    crypto.getRandomValues(values);
-    const preset = candidates[(values[0] ?? 0) % candidates.length];
-    if (!preset) {
-      throw new Error("At least one Life preset is required.");
-    }
-
-    try {
-      sessionStorage.setItem(LAST_PRESET_KEY, preset.id);
-    } catch {
-      // Random selection still works without session storage.
-    }
-    return preset;
-  }
-
   private setExpanded(expanded: boolean): void {
     const elements = this.elements;
     this.expanded = expanded;
@@ -424,17 +347,6 @@ export class GameOfLifeElement extends HTMLElement {
   private setRunning(running: boolean): void {
     this.simulator!.setRunning(running);
     this.updatePlayback();
-  }
-
-  private updatePatternDetails(
-    name: string,
-    creator: string,
-    year: number | string,
-    description: string,
-  ): void {
-    this.elements.learnMoreName.textContent = name;
-    this.elements.learnMoreAttribution.textContent = `, ${creator}, ${year}`;
-    this.elements.learnMoreDescription.textContent = description;
   }
 
   private updatePlayback(): void {
