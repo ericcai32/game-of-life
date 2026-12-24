@@ -10,10 +10,11 @@
     }
   },
   "scripts": {
-    "build": "npm run typecheck && esbuild src/main.ts --bundle --format=esm --target=es2022 --sourcemap --outfile=dist/game-of-life.js",
-    "dev": "esbuild src/main.ts --bundle --format=esm --target=es2022 --sourcemap --outfile=dist/game-of-life.js --servedir=. --serve=4173",
-    "test": "tsx --test test/**/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "bundle": "esbuild src/main.ts --bundle --format=esm --target=es2022 --sourcemap --outfile=dist/game-of-life.js",
+    "build": "npm run typecheck && npm run bundle",
+    "dev": "npm run bundle -- --servedir=. --serve=4173",
+    "test": "node --import tsx --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc"
   },
   "devDependencies": {
     "@types/node": "^24.1.0",
