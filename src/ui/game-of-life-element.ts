@@ -1,9 +1,8 @@
 import type { Engine } from "../app/engine";
 import { NaiveEngine } from "../app/naive";
 import { GOSPER_GLIDER_GUN } from "../patterns/gosper-glider-gun";
-import { CanvasLifeRenderer } from "./canvas-view";
+import { Renderer } from "./renderer";
 
-const DEFAULT_CENTER = 1 / 3;
 const TEMPLATE = `
   <style>
     :host {
@@ -177,46 +176,30 @@ function componentElements(shadow: ShadowRoot) {
 }
 
 export class GameOfLifeElement extends HTMLElement {
-  static readonly observedAttributes = ["center"];
-
   private simulator: Engine | undefined;
-  private renderer: CanvasLifeRenderer | undefined;
+  private renderer: Renderer | undefined;
   private readonly elements: ReturnType<typeof componentElements>;
   private readonly resizeObserver: ResizeObserver;
   private animationFrame = 0;
   private previousFrameAt: number | undefined;
-  private drawState: boolean | null = null;
+  private listeners?: AbortController;
   private expanded = false;
-  private cameraFocus = { x: 0, y: 0 };
 
   constructor() {
     super();
     const shadow = this.attachShadow({ mode: "open" });
     shadow.innerHTML = TEMPLATE;
     this.elements = componentElements(shadow);
-    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver = new ResizeObserver(() => this.renderer?.resize(this.expanded));
     this.bindControls();
   }
 
   connectedCallback(): void {
     const { elements } = this;
-    const styles = getComputedStyle(this);
-    const color = (property: string) =>
-      styles.getPropertyValue(property).trim();
-    const renderer = new CanvasLifeRenderer(
-      elements.canvas,
-      {
-        background: color("--life-background-color"),
-        alive: color("--life-alive-color"),
-        grid: color("--life-grid-color"),
-        hover: color("--life-accent-color"),
-      },
-    );
-    renderer.resize();
-    this.renderer = renderer;
+    this.renderer = new Renderer(elements.canvas, this.expanded);
     this.simulator = new NaiveEngine(512, 144);
-    this.updateCamera();
-
+    this.listeners = new AbortController();
+    bindPointerEvents(this.renderer, this.simulator, { signal: this.listeners.signal });
     this.resizeObserver.observe(elements.canvas);
 
     this.simulator.loadPattern(GOSPER_GLIDER_GUN);
@@ -235,11 +218,7 @@ export class GameOfLifeElement extends HTMLElement {
     this.simulator = undefined;
     this.renderer = undefined;
     this.previousFrameAt = undefined;
-    this.drawState = null;
-  }
-
-  attributeChangedCallback(): void {
-    this.updateCamera();
+    this.listeners?.abort();
   }
 
   private readonly renderFrame = (timestamp: number): void => {
@@ -270,52 +249,6 @@ export class GameOfLifeElement extends HTMLElement {
       this.simulator!.setStepsPerSecond(speed);
       elements.speedValue.textContent = `${speed}/s`;
     };
-
-    elements.canvas.onpointerdown = (event) => {
-      const simulator = this.simulator!;
-      const renderer = this.renderer!;
-      const cell = renderer.cellAt(event.clientX, event.clientY);
-      if (!cell) {
-        return;
-      }
-      elements.canvas.setPointerCapture(event.pointerId);
-      this.drawState = !simulator.getCell(cell.x, cell.y);
-      simulator.setCell(cell.x, cell.y, this.drawState);
-      renderer.setHoveredCell(cell);
-    };
-    elements.canvas.onpointermove = (event) => {
-      const simulator = this.simulator!;
-      const renderer = this.renderer!;
-      const cell = renderer.cellAt(event.clientX, event.clientY);
-      renderer.setHoveredCell(cell);
-      if (this.drawState === null || !cell) {
-        return;
-      }
-      simulator.setCell(cell.x, cell.y, this.drawState);
-    };
-    elements.canvas.onpointerup = this.finishDrawing;
-    elements.canvas.onpointercancel = this.finishDrawing;
-    elements.canvas.onpointerleave = () => {
-      this.finishDrawing();
-      this.renderer?.setHoveredCell(null);
-    };
-  }
-
-  private readonly finishDrawing = (): void => {
-    this.drawState = null;
-  };
-
-  private readonly resize = (): void => {
-    this.renderer!.resize();
-    this.updateCamera();
-  };
-
-  private updateCamera(): void {
-    const center = Number(this.getAttribute("center") ?? DEFAULT_CENTER);
-    this.renderer?.setCamera(
-      this.cameraFocus,
-      this.expanded ? 0.5 : center,
-    );
   }
 
   private setExpanded(expanded: boolean): void {
@@ -329,7 +262,7 @@ export class GameOfLifeElement extends HTMLElement {
     elements.expandIcon.textContent = expanded
       ? "fullscreen_exit"
       : "fullscreen";
-    this.updateCamera();
+    this.renderer?.resize(expanded);
   }
 
   private setRunning(running: boolean): void {
@@ -346,4 +279,48 @@ export class GameOfLifeElement extends HTMLElement {
     elements.playButton.setAttribute("aria-label", label);
     elements.playButton.title = label;
   }
+}
+
+function bindPointerEvents(
+  renderer: Renderer,
+  engine: Engine,
+  options: AddEventListenerOptions,
+): void {
+  const { canvas } = renderer;
+  let drawState: boolean | null = null;
+
+  function draw(event: PointerEvent) {
+    if (event.pointerType === "touch") return;
+    const cell = renderer.cellAt(event);
+    renderer.hoveredCell = cell;
+    if (cell && event.type === "pointerdown") {
+      canvas.setPointerCapture(event.pointerId);
+      drawState = !engine.getCell(cell.x, cell.y);
+    }
+    if (cell && drawState !== null) engine.setCell(cell.x, cell.y, drawState);
+  }
+
+  function finish(event: PointerEvent) {
+    if (event.pointerType !== "touch") {
+      drawState = null;
+      return;
+    }
+    const cell = renderer.cellAt(event);
+    if (!cell) return;
+    const { x, y } = cell;
+    engine.setCell(x, y, !engine.getCell(x, y));
+  }
+
+  function clearHover() {
+    drawState = null;
+    renderer.hoveredCell = null;
+  }
+
+  canvas.addEventListener("pointerenter", draw, options);
+  canvas.addEventListener("pointerdown", draw, options);
+  canvas.addEventListener("pointermove", draw, options);
+  canvas.addEventListener("pointerup", finish, options);
+  canvas.addEventListener("pointercancel", clearHover, options);
+  canvas.addEventListener("pointerleave", clearHover, options);
+  window.addEventListener("blur", clearHover, options);
 }
