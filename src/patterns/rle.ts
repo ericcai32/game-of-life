@@ -1,108 +1,59 @@
 import type { Cell } from "../app/engine";
 
-interface RlePattern {
-  readonly cells: readonly Cell[];
-  readonly width: number;
-  readonly height: number;
-}
+const HEADER =
+  /^\s*x\s*=\s*(\d+)\s*,\s*y\s*=\s*(\d+)(?:\s*,\s*rule\s*=\s*([^,\s]+))?/i;
 
-function assertSupportedRule(rule: string | undefined): void {
-  if (!rule) {
-    return;
-  }
-
-  const normalized = rule.toUpperCase().replaceAll(/\s/g, "");
-  if (normalized !== "B3/S23" && normalized !== "S23/B3") {
-    throw new Error(`Unsupported rule "${rule}". Expected Conway's B3/S23.`);
-  }
-}
-
-function assertDimension(value: number, name: string): void {
+function positiveInteger(value: number, name: string): number {
   if (!Number.isSafeInteger(value) || value <= 0) {
-    throw new Error(`${name} must be a positive safe integer.`);
+    throw new Error(`RLE ${name} must be a positive safe integer.`);
   }
+  return value;
 }
 
-export function parseRle(source: string): RlePattern {
-  const lines = source.replaceAll("\r\n", "\n").split("\n");
-  const headerIndex = lines.findIndex((line) =>
-    /^\s*x\s*=\s*\d+\s*,\s*y\s*=\s*\d+/i.test(line),
-  );
-  if (headerIndex < 0) {
-    throw new Error("RLE header is missing.");
+export function parseRle(source: string) {
+  const lines = source.split("\n");
+  let header;
+  let i = 0;
+  while (!header && i < lines.length) {
+    header = HEADER.exec(lines[i++]!);
+  }
+  if (!header) throw new Error("RLE header is missing.");
+
+  const width = positiveInteger(Number(header[1]), "width");
+  const height = positiveInteger(Number(header[2]), "height");
+  const rule = header[3]?.toUpperCase();
+  if (rule && rule !== "B3/S23" && rule !== "S23/B3") {
+    throw new Error(`Unsupported rule "${rule}". Expected B3/S23.`);
   }
 
-  const header = lines[headerIndex] ?? "";
-  const match = header.match(
-    /^\s*x\s*=\s*(\d+)\s*,\s*y\s*=\s*(\d+)(?:\s*,\s*rule\s*=\s*([^,\s]+))?/i,
-  );
-  if (!match) {
-    throw new Error("RLE header is invalid.");
-  }
-
-  const width = Number(match[1]);
-  const height = Number(match[2]);
-  assertDimension(width, "RLE width");
-  assertDimension(height, "RLE height");
-  assertSupportedRule(match[3]);
   const body = lines
-    .slice(headerIndex + 1)
+    .slice(i)
     .filter((line) => !line.trimStart().startsWith("#"))
     .join("")
-    .replaceAll(/\s/g, "");
-
+    .replace(/\s/g, "")
+    .toLowerCase();
   const cells: Cell[] = [];
   let x = 0;
   let y = 0;
-  let countText = "";
-  let terminated = false;
 
-  for (const character of body) {
-    if (/\d/.test(character)) {
-      countText += character;
-      continue;
+  for (const [, digits, token] of body.matchAll(/(\d*)(\D)/gy)) {
+    const count = digits ? positiveInteger(Number(digits), "run length") : 1;
+    if (token === "!") return { cells, width, height };
+    if (token === "$") {
+      y += count;
+      x = 0;
+    } else if (token === "o" || token === "b") {
+      x += count;
+    } else {
+      throw new Error(`Unexpected RLE token "${token}".`);
     }
 
-    const count = countText === "" ? 1 : Number(countText);
-    countText = "";
-    if (!Number.isSafeInteger(count) || count <= 0) {
-      throw new Error("RLE contains an invalid run length.");
-    }
-
-    switch (character.toLowerCase()) {
-      case "b":
-        x += count;
-        break;
-      case "o":
-        if (x + count > width || y >= height) {
-          throw new Error("RLE data exceeds its declared bounds.");
-        }
-        for (let offset = 0; offset < count; offset += 1) {
-          cells.push({ x: x + offset, y });
-        }
-        x += count;
-        break;
-      case "$":
-        y += count;
-        x = 0;
-        break;
-      case "!":
-        terminated = true;
-        break;
-      default:
-        throw new Error(`Unexpected RLE token "${character}".`);
-    }
-
-    if (terminated) {
-      break;
-    }
     if (x > width || y >= height) {
       throw new Error("RLE data exceeds its declared bounds.");
     }
+    if (token === "o") {
+      for (let col = x - count; col < x; col++) cells.push({ x: col, y });
+    }
   }
-
-  if (!terminated) {
-    throw new Error("RLE terminator is missing.");
-  }
-  return { cells, width, height };
+  throw new Error("RLE terminator is missing.");
 }
