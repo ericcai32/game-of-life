@@ -1,4 +1,4 @@
-import type { Cell } from "../engine/engine";
+import type { Cell } from "../app/engine";
 
 interface RlePattern {
   readonly cells: readonly Cell[];

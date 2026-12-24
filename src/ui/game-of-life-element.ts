@@ -1,5 +1,5 @@
-import { LifeSimulator } from "../app/simulator";
-import { NaiveLifeEngine } from "../engine/naive-engine";
+import type { Engine } from "../app/engine";
+import { NaiveEngine } from "../app/naive";
 import { GOSPER_GLIDER_GUN } from "../patterns/gosper-glider-gun";
 import { CanvasLifeRenderer } from "./canvas-view";
 
@@ -179,7 +179,7 @@ function componentElements(shadow: ShadowRoot) {
 export class GameOfLifeElement extends HTMLElement {
   static readonly observedAttributes = ["center"];
 
-  private simulator: LifeSimulator | undefined;
+  private simulator: Engine | undefined;
   private renderer: CanvasLifeRenderer | undefined;
   private readonly elements: ReturnType<typeof componentElements>;
   private readonly resizeObserver: ResizeObserver;
@@ -212,26 +212,14 @@ export class GameOfLifeElement extends HTMLElement {
         hover: color("--life-accent-color"),
       },
     );
-    const viewportSize = renderer.resize();
-    // The 1/2 expanded focus shifts the camera 1/6 of a viewport left
-    // from its normal 1/3 focus.
-    const cameraPadding = Math.ceil(viewportSize.width / 6);
-    const engine = new NaiveLifeEngine(
-      viewportSize.width + cameraPadding,
-      viewportSize.height,
-    );
-
+    renderer.resize();
     this.renderer = renderer;
-    this.simulator = new LifeSimulator(engine);
-    this.cameraFocus = {
-      x: cameraPadding + viewportSize.width / 3,
-      y: viewportSize.height / 2,
-    };
+    this.simulator = new NaiveEngine(512, 144);
     this.updateCamera();
 
     this.resizeObserver.observe(elements.canvas);
 
-    this.simulator.loadPattern(GOSPER_GLIDER_GUN, this.cameraFocus);
+    this.simulator.loadPattern(GOSPER_GLIDER_GUN);
     this.simulator.setStepsPerSecond(Number(elements.speedInput.value));
     this.setRunning(
       this.hasAttribute("autoplay") && !window.matchMedia(
@@ -273,7 +261,7 @@ export class GameOfLifeElement extends HTMLElement {
     elements.playButton.onclick = () =>
       this.setRunning(!this.simulator!.running);
     elements.clearButton.onclick = () => {
-      this.simulator!.clear();
+      this.simulator!.reset();
       this.updatePlayback();
     };
     elements.expandButton.onclick = () => this.setExpanded(!this.expanded);

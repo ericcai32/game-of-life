@@ -1,4 +1,4 @@
-import type { Cell, LifeSnapshot } from "../engine/engine";
+import type { Cell, Snapshot } from "../app/engine";
 
 export interface GridSize {
   readonly width: number;
@@ -152,7 +152,7 @@ export class CanvasLifeRenderer {
     };
   }
 
-  render(snapshot: LifeSnapshot): void {
+  render(snapshot: Snapshot): void {
     this.context.clearRect(0, 0, this.cssWidth, this.cssHeight);
     this.context.fillStyle = this.palette.background;
     this.context.fillRect(0, 0, this.cssWidth, this.cssHeight);
