@@ -2,282 +2,56 @@ import type { Engine } from "../app/engine";
 import { NaiveEngine } from "../app/naive";
 import { GOSPER_GLIDER_GUN } from "../patterns/gosper-glider-gun";
 import { Renderer } from "./renderer";
-
-const TEMPLATE = `
-  <style>
-    :host {
-      --life-background-color: oklch(96% 0.002 17.2);
-      --life-alive-color: oklch(14.7% 0.004 49.3);
-      --life-grid-color: oklch(14.7% 0.004 49.3 / 4.5%);
-      --life-accent-color: oklch(64.6% 0.222 41.116);
-      --life-surface-color: oklch(96% 0.002 17.2 / 88%);
-      --life-text-color: oklch(14.7% 0.004 49.3);
-      --life-border-color: oklch(14.7% 0.004 49.3 / 16%);
-      --life-canvas-opacity: 1;
-      --life-font: "DM Mono", monospace;
-
-      position: absolute;
-      inset: 0;
-      display: block;
-      min-width: 1px;
-      min-height: 1px;
-      overflow: hidden;
-      contain: layout paint style;
-      color: var(--life-text-color);
-      font: 0.68rem var(--life-font);
-      pointer-events: none;
-    }
-
-    canvas {
-      position: absolute;
-      inset: 0;
-      display: block;
-      width: 100%;
-      height: 100%;
-      opacity: var(--life-canvas-opacity);
-      pointer-events: none;
-    }
-
-    :host([interactive]) canvas {
-      cursor: crosshair;
-      pointer-events: auto;
-      touch-action: none;
-    }
-
-    .controls {
-      position: absolute;
-      top: 50%;
-      left: clamp(0.5rem, 2.5vw, 1rem);
-      display: none;
-      transform: translateY(-50%);
-      pointer-events: auto;
-    }
-
-    :host([controls]) .controls { display: block; }
-
-    .controls,
-    .speed-panel {
-      border: 1px solid var(--life-border-color);
-      background: var(--life-surface-color);
-      backdrop-filter: blur(4px);
-    }
-
-    :is(button, a) {
-      display: grid;
-      width: 1.75rem;
-      min-height: 1.75rem;
-      place-items: center;
-      border: 0;
-      color: inherit;
-      background: none;
-      font: inherit;
-      text-decoration: none;
-      cursor: pointer;
-    }
-
-    :is(button, a):is(:hover, :focus-visible),
-    .control:hover > .speed-toggle {
-      color: var(--life-accent-color);
-    }
-
-    .material-symbols-outlined {
-      font-family: "Material Symbols Outlined";
-      font-size: 0.875rem;
-      font-feature-settings: "liga";
-      line-height: 1;
-    }
-
-    .control { position: relative; }
-
-    .control::after {
-      content: "";
-      position: absolute;
-      z-index: 1;
-      top: 0;
-      left: 100%;
-      width: 0.75rem;
-      height: 100%;
-    }
-
-    .speed-panel {
-      display: none;
-      position: absolute;
-      z-index: 1;
-      top: 50%;
-      left: calc(100% + 0.75rem);
-      width: max-content;
-      max-width: min(30rem, calc(100vw - 5.5rem));
-      padding: 0.65rem 0.75rem;
-      color: var(--life-text-color);
-      line-height: 1.45;
-      transform: translateY(-50%);
-    }
-
-    .control:hover > .speed-panel {
-      display: block;
-    }
-
-    .speed-panel label {
-      display: flex;
-      align-items: center;
-      gap: 0.6rem;
-    }
-
-    .speed-input {
-      width: clamp(5.5rem, 16vw, 7rem);
-      accent-color: var(--life-accent-color);
-    }
-
-    .speed-value {
-      width: 2rem;
-      font-variant-numeric: tabular-nums;
-    }
-
-  </style>
-  <canvas id="canvas" aria-hidden="true"></canvas>
-  <div class="controls" role="toolbar" aria-label="Simulation controls">
-    <button id="play" class="control" type="button" aria-pressed="false" aria-label="Play" title="Play">
-      <span id="play-icon" class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
-    </button>
-    <div class="control">
-      <button class="speed-toggle" type="button" aria-label="Adjust simulation speed" title="Adjust speed">
-        <span class="material-symbols-outlined" aria-hidden="true">speed</span>
-      </button>
-      <div class="speed-panel">
-        <label>
-          <input id="speed" class="speed-input" type="range" min="1" max="30" value="12" aria-label="Generations per second">
-          <output id="speed-value" class="speed-value" for="speed">12/s</output>
-        </label>
-      </div>
-    </div>
-    <button id="clear" type="button" aria-label="Clear" title="Clear">
-      <span class="material-symbols-outlined" aria-hidden="true">close</span>
-    </button>
-    <button id="expand" type="button" aria-expanded="false" aria-label="Expand" title="Expand">
-      <span id="expand-icon" class="material-symbols-outlined" aria-hidden="true">fullscreen</span>
-    </button>
-    <a title="Learn more" href="/game-of-life" aria-label="Learn more">
-      <span class="material-symbols-outlined" aria-hidden="true">info</span>
-    </a>
-  </div>
-`;
-
-function componentElements(shadow: ShadowRoot) {
-  return {
-    canvas: shadow.getElementById("canvas") as HTMLCanvasElement,
-    playButton: shadow.getElementById("play") as HTMLButtonElement,
-    playIcon: shadow.getElementById("play-icon")!,
-    speedInput: shadow.getElementById("speed") as HTMLInputElement,
-    speedValue: shadow.getElementById("speed-value")!,
-    clearButton: shadow.getElementById("clear") as HTMLButtonElement,
-    expandButton: shadow.getElementById("expand") as HTMLButtonElement,
-    expandIcon: shadow.getElementById("expand-icon")!,
-  };
-}
+import { bindControls } from "./controls";
+import { template } from "./template";
 
 export class GameOfLifeElement extends HTMLElement {
-  private simulator: Engine | undefined;
-  private renderer: Renderer | undefined;
-  private readonly elements: ReturnType<typeof componentElements>;
-  private readonly resizeObserver: ResizeObserver;
-  private animationFrame = 0;
-  private previousFrameAt: number | undefined;
-  private listeners?: AbortController;
-  private expanded = false;
+  private disconnect?: () => void;
 
   constructor() {
     super();
-    const shadow = this.attachShadow({ mode: "open" });
-    shadow.innerHTML = TEMPLATE;
-    this.elements = componentElements(shadow);
-    this.resizeObserver = new ResizeObserver(() => this.renderer?.resize(this.expanded));
-    this.bindControls();
+    this.attachShadow({ mode: "open" }).innerHTML = template;
   }
 
   connectedCallback(): void {
-    const { elements } = this;
-    this.renderer = new Renderer(elements.canvas, this.expanded);
-    this.simulator = new NaiveEngine(512, 144);
-    this.listeners = new AbortController();
-    bindPointerEvents(this.renderer, this.simulator, { signal: this.listeners.signal });
-    this.resizeObserver.observe(elements.canvas);
+    const shadow = this.shadowRoot!;
+    const canvas = shadow.querySelector("canvas")!;
+    const expanded = () => this.dataset.expanded === "true";
+    const engine = new NaiveEngine(512, 144);
+    const renderer = new Renderer(canvas, expanded());
+    engine.loadPattern(GOSPER_GLIDER_GUN);
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const autoplay = this.getAttribute("autoplay") !== "false";
+    engine.setRunning(autoplay && !reducedMotion.matches);
 
-    this.simulator.loadPattern(GOSPER_GLIDER_GUN);
-    this.simulator.setStepsPerSecond(Number(elements.speedInput.value));
-    this.setRunning(
-      this.hasAttribute("autoplay") && !window.matchMedia(
-        "(prefers-reduced-motion: reduce)",
-      ).matches,
-    );
-    this.animationFrame = requestAnimationFrame(this.renderFrame);
+    const listeners = new AbortController();
+    const options = { signal: listeners.signal };
+    const resize = () => renderer.resize(expanded());
+    bindControls(shadow, engine, options, resize, () => engine.reset());
+    bindPointerEvents(renderer, engine, options);
+    const observer = new ResizeObserver(resize);
+    observer.observe(canvas);
+
+    let previousFrame: number | undefined;
+    const renderFrame = (timestamp: number) => {
+      const elapsed = timestamp - (previousFrame ?? timestamp);
+      previousFrame = timestamp;
+      engine.update(elapsed);
+      renderer.render(engine.snapshot(renderer.viewport));
+      frame = requestAnimationFrame(renderFrame);
+    };
+    let frame = requestAnimationFrame(renderFrame);
+
+    this.disconnect = () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      listeners.abort();
+    };
   }
 
   disconnectedCallback(): void {
-    cancelAnimationFrame(this.animationFrame);
-    this.resizeObserver.disconnect();
-    this.simulator = undefined;
-    this.renderer = undefined;
-    this.previousFrameAt = undefined;
-    this.listeners?.abort();
-  }
-
-  private readonly renderFrame = (timestamp: number): void => {
-    const simulator = this.simulator!;
-    const renderer = this.renderer!;
-    const elapsedMilliseconds = this.previousFrameAt === undefined
-      ? 0
-      : timestamp - this.previousFrameAt;
-    this.previousFrameAt = timestamp;
-    simulator.update(elapsedMilliseconds);
-
-    renderer.render(simulator.snapshot(renderer.viewport));
-    this.animationFrame = requestAnimationFrame(this.renderFrame);
-  };
-
-  private bindControls(): void {
-    const elements = this.elements;
-
-    elements.playButton.onclick = () =>
-      this.setRunning(!this.simulator!.running);
-    elements.clearButton.onclick = () => {
-      this.simulator!.reset();
-      this.updatePlayback();
-    };
-    elements.expandButton.onclick = () => this.setExpanded(!this.expanded);
-    elements.speedInput.oninput = () => {
-      const speed = Number(elements.speedInput.value);
-      this.simulator!.setStepsPerSecond(speed);
-      elements.speedValue.textContent = `${speed}/s`;
-    };
-  }
-
-  private setExpanded(expanded: boolean): void {
-    const elements = this.elements;
-    this.expanded = expanded;
-    this.dataset.expanded = String(expanded);
-    elements.expandButton.setAttribute("aria-expanded", String(expanded));
-    const label = expanded ? "Exit expanded" : "Expand";
-    elements.expandButton.setAttribute("aria-label", label);
-    elements.expandButton.title = label;
-    elements.expandIcon.textContent = expanded
-      ? "fullscreen_exit"
-      : "fullscreen";
-    this.renderer?.resize(expanded);
-  }
-
-  private setRunning(running: boolean): void {
-    this.simulator!.setRunning(running);
-    this.updatePlayback();
-  }
-
-  private updatePlayback(): void {
-    const elements = this.elements;
-    const running = this.simulator!.running;
-    elements.playIcon.textContent = running ? "pause" : "play_arrow";
-    elements.playButton.setAttribute("aria-pressed", String(running));
-    const label = running ? "Pause" : "Play";
-    elements.playButton.setAttribute("aria-label", label);
-    elements.playButton.title = label;
+    this.disconnect?.();
+    delete this.disconnect;
   }
 }
 

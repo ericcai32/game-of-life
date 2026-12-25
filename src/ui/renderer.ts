@@ -34,9 +34,9 @@ export class Renderer {
     this.context = context;
     const style = getComputedStyle(canvas);
     this.palette = {
-      background: style.getPropertyValue("--life-background-color").trim(),
-      alive: style.getPropertyValue("--life-alive-color").trim(),
-      hover: style.getPropertyValue("--life-accent-color").trim(),
+      background: style.getPropertyValue("--background").trim(),
+      alive: style.getPropertyValue("--foreground").trim(),
+      hover: style.getPropertyValue("--accent").trim(),
     };
 
     this.grid = this.measure();
@@ -67,7 +67,7 @@ export class Renderer {
     context.fillStyle = palette.background;
     context.fillRect(0, 0, width, height);
 
-    const inset = Math.max(1, Math.round(cellSize * 0.12));
+    const inset = cellSize * 0.12;
     const size = cellSize - inset * 2;
     const drawCell = (column: number, row: number) => {
       context.fillRect(
