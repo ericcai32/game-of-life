@@ -5,6 +5,11 @@ import { Renderer } from "./renderer";
 import { bindControls } from "./controls";
 import { template } from "./template";
 
+function createEngine(name: string | null): Engine {
+  if (name === null || name === "naive") return new NaiveEngine(512, 144);
+  throw new RangeError(`Unsupported engine "${name}".`);
+}
+
 export class GameOfLifeElement extends HTMLElement {
   private disconnect?: () => void;
 
@@ -17,7 +22,7 @@ export class GameOfLifeElement extends HTMLElement {
     const shadow = this.shadowRoot!;
     const canvas = shadow.querySelector("canvas")!;
     const expanded = () => this.dataset.expanded === "true";
-    const engine = new NaiveEngine(512, 144);
+    const engine = createEngine(this.getAttribute("engine"));
     const renderer = new Renderer(canvas, expanded());
     engine.loadPattern(GOSPER_GLIDER_GUN);
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
