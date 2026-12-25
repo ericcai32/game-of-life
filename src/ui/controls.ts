@@ -73,8 +73,9 @@ export function bindControls(
   document.addEventListener("keydown", closeOnEscape, options);
 
   const tick = 8;
-  let startX = 0;
-  let startSpeed = 0;
+  let lastTickX = 0;
+  let edgeDirection = 0;
+  let edgeTimer: number | undefined;
 
   function setSpeed(rate: number) {
     const speed = Math.max(1, rate);
@@ -97,13 +98,28 @@ export function bindControls(
   function startDrag(event: PointerEvent) {
     if (!event.isPrimary || event.button !== 0) return;
     wheel.setPointerCapture(event.pointerId);
-    startX = event.clientX;
-    startSpeed = engine.stepsPerSecond;
+    lastTickX = event.clientX;
+  }
+
+  function setEdgeScroll(direction: number) {
+    if (direction === edgeDirection) return;
+    edgeDirection = direction;
+    window.clearInterval(edgeTimer);
+    if (direction) {
+      edgeTimer = window.setInterval(() => {
+        setSpeed(engine.stepsPerSecond + direction);
+      }, 1000 / 12);
+    }
   }
 
   function drag(event: PointerEvent) {
     if (!wheel.hasPointerCapture(event.pointerId)) return;
-    setSpeed(startSpeed + Math.trunc((event.clientX - startX) / tick));
+    const x = event.clientX;
+    const steps = Math.trunc((x - lastTickX) / tick);
+    lastTickX += steps * tick;
+    setSpeed(engine.stepsPerSecond + steps);
+    if (engine.stepsPerSecond === 1 && x < lastTickX) lastTickX = x;
+    setEdgeScroll(x <= tick ? -1 : x >= window.innerWidth - tick ? 1 : 0);
   }
 
   wheel.style.backgroundSize = `${tick}px 100%`;
@@ -111,4 +127,6 @@ export function bindControls(
   wheel.addEventListener("keydown", stepSpeed, options);
   wheel.addEventListener("pointerdown", startDrag, options);
   wheel.addEventListener("pointermove", drag, options);
+  wheel.addEventListener("lostpointercapture", () => setEdgeScroll(0), options);
+  options.signal?.addEventListener("abort", () => setEdgeScroll(0));
 }
