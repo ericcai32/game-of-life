@@ -1,4 +1,4 @@
-import type { Cell } from "../app/engine";
+import type { Cell } from "../engine/engine";
 
 const HEADER =
   /^\s*x\s*=\s*(\d+)\s*,\s*y\s*=\s*(\d+)(?:\s*,\s*rule\s*=\s*([^,\s]+))?/i;

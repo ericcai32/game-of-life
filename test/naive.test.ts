@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { NaiveEngine } from "../src/app/naive";
+import { NaiveEngine } from "../src/engine/naive";
 
 test("all 512 possible 3×3 boards obey Conway's rules at every cell", () => {
   const cells = Array.from({ length: 9 }, (_, i) => ({

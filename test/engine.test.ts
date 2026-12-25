@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { NaiveEngine } from "../src/app/naive";
+import { NaiveEngine } from "../src/engine/naive";
 import { GOSPER_GLIDER_GUN } from "../src/patterns/gosper-glider-gun";
 
 test("timed steps reproduce the Gosper gun and its first glider at generation 30", () => {

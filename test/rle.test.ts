@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { NaiveEngine } from "../src/app/naive";
+import { NaiveEngine } from "../src/engine/naive";
 
 const view = { x: -1, y: -1, width: 3, height: 3 };
 

@@ -1,4 +1,4 @@
-import type { Cell, Region, Snapshot } from "../app/engine";
+import type { Cell, Region, Snapshot } from "../engine/engine";
 
 const ROWS = 72;
 
@@ -39,11 +39,11 @@ export class Renderer {
       hover: style.getPropertyValue("--accent").trim(),
     };
 
-    this.grid = this.measure();
+    this.grid = this.resizeCanvas();
     this.viewport = getViewport(this.grid.columns, expanded);
   }
 
-  private measure() {
+  private resizeCanvas() {
     const bounds = this.canvas.getBoundingClientRect();
     const grid = fitGrid(bounds.width, bounds.height);
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
@@ -56,7 +56,7 @@ export class Renderer {
   }
 
   resize(expanded: boolean): void {
-    this.grid = this.measure();
+    this.grid = this.resizeCanvas();
     this.viewport = getViewport(this.grid.columns, expanded);
   }
 
